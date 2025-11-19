@@ -1,0 +1,97 @@
+version: "3.9"
+
+services:
+  postgres:
+    image: postgres:15
+    container_name: postgres
+    restart: always
+    environment:
+      - POSTGRES_USER=${POSTGRES_USERNAME}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+
+  redis:
+    image: redis:7
+    container_name: redis
+    restart: always
+    ports:
+      - "6379:6379"
+
+  telegram-bot-api:
+    image: aiogram/telegram-bot-api:latest
+    container_name: telegram-bot-api
+    restart: always
+    ports:
+      - "8081:8081"
+    environment:
+      - TELEGRAM_API_ID=${TELEGRAM_API_ID}
+      - TELEGRAM_API_HASH=${TELEGRAM_API_HASH}
+      - TELEGRAM_LOCAL=${TELEGRAM_LOCAL}
+    volumes:
+      - telegram-bot-api-data:/var/lib/telegram-bot-api
+
+  backend:
+    build: ./backend
+    image: backend_image
+    container_name: backend
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - YANDEX_TOKEN=${YANDEX_TOKEN}
+      - STORAGE_BASE_PATH=${STORAGE_BASE_PATH}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND}
+      - TIMEZONE=${TIMEZONE}
+    volumes:
+      - ./backend:/app/backend
+    ports:
+      - "8001:8001"
+    depends_on:
+      - postgres
+      - redis
+    command: uvicorn backend.main:app --host 0.0.0.0 --port 8001 --reload
+
+  celery_worker:
+    image: backend_image
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - YANDEX_TOKEN=${YANDEX_TOKEN}
+      - STORAGE_BASE_PATH=${STORAGE_BASE_PATH}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND}
+      - TIMEZONE=${TIMEZONE}
+    command: celery -A backend.celery_app.celery worker --loglevel=info
+
+  celery_beat:
+    image: backend_image
+    environment:
+      - DATABASE_URL=${DATABASE_URL}
+      - YANDEX_TOKEN=${YANDEX_TOKEN}
+      - STORAGE_BASE_PATH=${STORAGE_BASE_PATH}
+      - CELERY_BROKER_URL=${CELERY_BROKER_URL}
+      - CELERY_RESULT_BACKEND=${CELERY_RESULT_BACKEND}
+      - TIMEZONE=${TIMEZONE}
+    command: celery -A backend.celery_app.celery beat --loglevel=info
+
+  bot:
+    build: ./bot
+    container_name: bot
+    environment:
+      - BOT_TOKEN=${BOT_TOKEN}
+      - API_BACKEND=${API_BACKEND}
+      - API_TELEGRAM=${API_TELEGRAM}
+    volumes:
+      - ./bot:/app/bot
+      - telegram-bot-api-data:/var/lib/telegram-bot-api:rw
+    depends_on:
+      - backend
+      - redis
+      - telegram-bot-api
+    command: python -m bot.main
+
+volumes:
+  pg_data:
+  telegram-bot-api-data:

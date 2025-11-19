@@ -1,0 +1,11 @@
+__pycache__/
+/.venv
+/.vscode
+/data
+/logs
+/tests
+
+.env
+docker-compose.dev.yml
+
+*.pyc
